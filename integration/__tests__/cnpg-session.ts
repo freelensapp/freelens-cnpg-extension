@@ -352,10 +352,12 @@ export async function openLabCluster(session: AppSession): Promise<Frame> {
 export type ColorTheme = "Dark" | "Light";
 
 /**
- * Switches the app-wide color theme on the Application tab of the preferences,
- * goes back to `returnTo`, and waits until `frame` paints with the theme: the
- * pre-review of 1.0.0 took its "dark" screenshots on the light theme because
- * nothing checked that the switch had happened.
+ * Switches the variant of the app-wide theme, dark or light, on the
+ * Personalization tab of the preferences (Freelens 2.1 replaced the theme select
+ * of the Application tab with the theme and its variants), goes back to
+ * `returnTo`, and waits until `frame` paints with the theme: the pre-review of
+ * 1.0.0 took its "dark" screenshots on the light theme because nothing checked
+ * that the switch had happened.
  */
 export async function setColorTheme(
   { window }: AppSession,
@@ -364,20 +366,19 @@ export async function setColorTheme(
 ) {
   const back = returnTo ?? new URL(window.url()).pathname;
 
-  await navigate(window, "/preferences/app");
-  // The options menu of the host select re-renders while the page settles: the pick is retried, reopening it.
+  await navigate(window, "/preferences/personalization");
+  // The buttons of the variant render while the page settles: the pick is retried, opening the tab again.
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     try {
-      await window.locator("#theme-input").click(viewTimeout);
-      await window.locator(".Select__option", { hasText: new RegExp(`^${theme}$`) }).click({ timeout: 10_000 });
+      await window.locator("#theme-variant .Radio", { hasText: new RegExp(`^${theme}$`) }).click(viewTimeout);
       lastError = undefined;
       break;
     } catch (error) {
       lastError = error;
       await window
-        .locator("[data-preference-tab-link-test=app]")
+        .locator("[data-preference-tab-link-test=personalization]")
         .click()
         .catch(() => {});
       await window.waitForTimeout(1000);
