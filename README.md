@@ -67,8 +67,8 @@ product.
 
 ## Requirements
 
-- **Freelens >= 2.0.0.** For Freelens 1.x, use a 1.x release of this
-  extension.
+- **Freelens >= 2.1.0.** For Freelens 2.0, use version 2.0.0 of this
+  extension, and for Freelens 1.x a 1.x release.
 - **A Kubernetes cluster with the CloudNativePG operator.** The reviewed
   operator version is 1.30.1, the API is `postgresql.cnpg.io/v1`. On a cluster
   without it, every page says so and shows what to install.
