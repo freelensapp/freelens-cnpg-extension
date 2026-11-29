@@ -29,8 +29,11 @@ scheduled backups and object stores), **Pooling**, **Images** and
 authenticated to the Kubernetes cluster. The write actions (backups,
 switchover, restart, reload, fencing, hibernation, the schedules, the
 maintenance window, the destroy of a replica, the pause of a pooler) and the
-creation forms write only after a dialog has listed the exact API calls, and
-no database credential is ever read, stored or asked for.
+creation forms write only after a dialog has listed the exact API calls. No
+database credential is ever stored or asked for: the only one the extension
+reads is the Secret of the application user, when a copy button of
+[Connect](#connect-and-forward-a-local-port) is pressed, and its value goes
+to the clipboard only.
 
 [Video Demo](https://github.com/user-attachments/assets/fa708e56-a775-4bf7-827f-a1a8b461b9a1)
 
