@@ -17,7 +17,7 @@ version 2 for the Freelens v2 extension API, and every spec under
 `docs/specs/` is verified.
 
 - **Language**: TypeScript 7.0.2
-- **Runtime**: Freelens >= 2.0.0 (the extension API of `@freelensapp/extensions`
+- **Runtime**: Freelens >= 2.1.0 (the extension API of `@freelensapp/extensions`
   2.x); Node.js of `.nvmrc` to build
 - **Package manager**: pnpm 12 (`packageManager`, locked)
 - **License**: MIT
