@@ -285,7 +285,6 @@ Code in `src/common/` is shared between both processes.
 6. **For Markdown, YAML, and other formats:** run `pnpm trunk:fix` (or `trunk check` directly if `trunk` is installed locally)
 7. **Full build** when in doubt about cached state: `pnpm clean:all && pnpm build`
 
-
 ## GitHub Actions (Claude Code Action) Rules
 
 This project has a Claude Code workflow (`.github/workflows/claude.yaml`) triggered
