@@ -39,16 +39,30 @@ async function openPage(frame: Frame, pageId: string, title: string): Promise<vo
   await frame.locator("h3", { hasText: title }).waitFor({ state: "visible", timeout: 60_000 });
 }
 
-/** True when the cluster serves no CloudNativePG kind: the only cluster this file runs against. */
+/**
+ * True when the cluster serves no CloudNativePG kind: the only cluster this file runs against. On the lab, which
+ * serves them, the file skips. When kubectl cannot tell, the file skips outside CI and the run fails in CI, as
+ * `appReady` does: a pull request runs this file as its test in Freelens, and a skip would pass for it.
+ */
 function bare(): boolean {
   const { status, stderr } = spawnSync(
     "kubectl",
     ["--kubeconfig", labKubeconfig, "--context", labContext, "get", "crd", "clusters.postgresql.cnpg.io"],
     { encoding: "utf8" },
   );
-  if (status !== 0 && !/NotFound/.test(stderr)) return false;
-  if (status === 0) console.warn(`Skipping the bare cluster tests: ${labContext} serves the CloudNativePG kinds`);
-  return status !== 0;
+
+  if (status === 0) {
+    console.warn(`Skipping the bare cluster tests: ${labContext} serves the CloudNativePG kinds`);
+
+    return false;
+  }
+  if (/NotFound/.test(stderr)) return true;
+  const reason = `kubectl could not read the CloudNativePG kinds of ${labContext}: ${stderr.trim() || `exit ${status}`}`;
+
+  if (process.env.CI) throw new Error(`Cannot run the bare cluster tests: ${reason}`);
+  console.warn(`Skipping the bare cluster tests: ${reason}`);
+
+  return false;
 }
 
 const ready = (await appReady({ cluster: true })) && bare();
