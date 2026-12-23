@@ -1,20 +1,56 @@
-name: Integration tests
+name: E2E tests
 
+# The suite against the real CloudNativePG operator takes about half an hour,
+# and the hosted runners are shared by every repository of the organization. So
+# it runs at night on main and when started by hand, and no push or pull
+# request starts it, a change to this file included: "When each suite runs" in
+# docs/development/TESTING.md says when to start it by hand.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - "**"
+  schedule:
+    - cron: 17 6 * * *
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
 jobs:
-  test-integration:
-    name: "integration tests with Freelens ${{ matrix.freelens_version }}"
+  # A run of the night has something to prove when main moved since the night
+  # before: its last commit is less than thirty hours old, which leaves room
+  # for a run that starts late. With no such commit it runs once a week, on
+  # Monday, for what changes outside the repository. A run started by hand
+  # always runs.
+  night:
+    name: reason to run
+
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Decide
+        id: decide
+        run: |
+          run=true
+          if [ "${GITHUB_EVENT_NAME}" = schedule ]; then
+            age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+            day=$(date -u +%u)
+            if [ "${age}" -ge 108000 ] && [ "${day}" != 1 ]; then
+              run=false
+            fi
+            echo "The last commit of main is ${age} seconds old and the day of the week is ${day}: run=${run}"
+          fi
+          echo "run=${run}" >> "${GITHUB_OUTPUT}"
+
+  test-e2e:
+    name: "e2e tests with Freelens ${{ matrix.freelens_version }}"
+
+    needs: night
+    if: ${{ needs.night.outputs.run == 'true' }}
 
     strategy:
       fail-fast: false
@@ -337,7 +373,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-screenshots-${{ matrix.freelens_version }}
+          name: e2e-screenshots-${{ matrix.freelens_version }}
           path: e2e-artifacts/
           if-no-files-found: ignore
           retention-days: 7
@@ -355,10 +391,12 @@ jobs:
         if: always()
         run: pnpm e2e:cluster:down
 
-  integration-tests:
-    name: integration tests
+  # Passes when the suite passed, and when the night had no reason to run it.
+  # Fails on everything else, a job that failed or was cancelled included.
+  e2e-tests:
+    name: e2e tests
 
-    needs: test-integration
+    needs: [night, test-e2e]
     if: always()
 
     runs-on: ubuntu-26.04-arm
@@ -366,6 +404,16 @@ jobs:
 
     steps:
       - name: Check the result of the matrix
-        run: test "${RESULT}" = success
+        run: |
+          case "${NIGHT}/${RUN}/${RESULT}" in
+            success/true/success) echo "The suite passed" ;;
+            success/false/skipped) echo "No reason to run tonight, the suite was skipped" ;;
+            *)
+              echo "::error::reason to run: ${NIGHT}, run=${RUN}, suite: ${RESULT}"
+              exit 1
+              ;;
+          esac
         env:
-          RESULT: ${{ needs.test-integration.result }}
+          NIGHT: ${{ needs.night.result }}
+          RUN: ${{ needs.night.outputs.run }}
+          RESULT: ${{ needs.test-e2e.result }}
