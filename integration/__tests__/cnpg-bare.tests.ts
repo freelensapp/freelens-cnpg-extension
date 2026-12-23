@@ -6,7 +6,8 @@
 // The installation guide (SPEC-0036) on a cluster without CloudNativePG: the
 // bare kind cluster of `pnpm e2e:bare:up`, with Freelens dev on its
 // kubeconfig. It runs only there; against the lab of `pnpm e2e:cluster:up`,
-// which serves the CloudNativePG kinds, it skips. Read-only.
+// which serves the CloudNativePG kinds, it skips. Read-only. In CI it runs on
+// every pull request (integration-tests.yaml).
 //
 //   E2E_CLUSTER_NAME=cnpg-bare E2E_KUBECONFIG=.e2e-bare/kubeconfig \
 //     pnpm test:integration integration/__tests__/cnpg-bare.tests.ts

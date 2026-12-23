@@ -2,7 +2,10 @@ import { defineConfig } from "vitest/config";
 
 // The integration tests attach to Freelens dev over CDP and drive one app
 // against the kind cluster of `pnpm e2e:cluster:up`, so they are not part of
-// vitest.config.ts and run only via `pnpm test:integration`.
+// vitest.config.ts and run only via `pnpm test:integration`. In CI the whole
+// set runs in e2e-tests.yaml, at night and by hand; a pull request runs only
+// extensions.tests.ts and cnpg-bare.tests.ts, on the cluster of
+// `pnpm e2e:bare:up` (integration-tests.yaml).
 export default defineConfig({
   test: {
     name: "integration",

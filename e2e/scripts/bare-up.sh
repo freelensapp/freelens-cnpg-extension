@@ -7,7 +7,8 @@
 # is missing. Its kubeconfig is .e2e-bare/kubeconfig; Freelens dev runs on it
 # with `E2E_CLUSTER_NAME=cnpg-bare E2E_STATE_DIR=.e2e-bare pnpm e2e:freelens`,
 # and `integration/__tests__/cnpg-bare.tests.ts` runs against it with the same
-# variables. `pnpm e2e:bare:down` deletes it.
+# variables. `pnpm e2e:bare:down` deletes it. The Integration tests workflow,
+# which every pull request starts, runs on this cluster.
 
 set -euo pipefail
 
