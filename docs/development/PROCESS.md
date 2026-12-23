@@ -24,10 +24,13 @@ agent). Agents discover it via [AGENTS.md](../../AGENTS.md) and
    same PR as the code. A PR that leaves docs stale is incomplete.
 6. **Verification.** After merge, the spec status moves to Verified only
    when the non-regression tests run green in CI on main, plus a manual
-   check when the spec requires one.
+   check when the spec requires one. The E2E cases run on main at night, or
+   when the suite is started by hand (see [TESTING.md](TESTING.md), "When
+   each suite runs").
 7. **Post-merge closure (do not skip).** Merging a feature PR is not the
-   end of the loop: whoever merges immediately checks the CI runs on main
-   and then lands a small follow-up (PR or docs commit) that moves the
+   end of the loop: whoever merges immediately checks the CI runs on main,
+   then the first run of the E2E suite on main that has the change, and
+   lands a small follow-up (PR or docs commit) that moves the
    ROADMAP rows from "In PR" to "Done" and the spec Status to Verified.
    A milestone is closed only when the docs on main say so. An
    implementation PR can only write "In PR" about itself, so this step
@@ -102,13 +105,20 @@ extension):
 3. File an issue for any breaking change or any newly deprecated field the
    extension still shows as current.
 
+The E2E suite does not run on pull requests. It is run by hand before every
+release, and on the branch of an update of the operator, or of another
+component of the test environment, before its merge (see
+[TESTING.md](TESTING.md), "When to run the E2E suite by hand").
+
 ## Working agreements
 
 - Branch names: short kebab-case (`add-cluster-views`, `bootstrap-e2e`);
   `claude/issue-N-slug` when starting from an issue (see AGENTS.md).
 - Plain commit messages, no conventional-commit prefixes, no emoji, no em
   dash.
-- PRs against `main`, squash merge, CI green required.
+- PRs against `main`, squash merge, CI green required, and a green run of
+  the E2E suite when the PR changes what only that suite proves (see
+  [TESTING.md](TESTING.md), "When to run the E2E suite by hand").
 - External contributions follow the same spec-first loop; maintainers help
   contributors write the spec when needed.
 

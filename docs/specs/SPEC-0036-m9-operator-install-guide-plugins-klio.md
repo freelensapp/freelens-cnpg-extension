@@ -83,6 +83,8 @@ Reads only; commands are shown to copy, never run.
   names Klio as the backup plugin and links its PluginConfiguration (`pluginConfigurationRef`).
 - **E2E on a cluster without CloudNativePG**: `pnpm e2e:bare:up` creates `cnpg-bare`, one node, and
   `cnpg-bare.tests.ts` runs against it (it skips on the lab). Run once on 2026-10-29, 3/3, and the
-  cluster was deleted afterwards. It is not part of the CI workflow: a second kind cluster for three
-  cases.
+  cluster was deleted afterwards. It was not part of the CI workflow then: a second kind cluster for
+  three cases. Since 2026-12-23 it is, on every pull request and push to main: the short
+  `integration-tests.yaml` runs on this cluster alone, and the lab has a workflow of its own. Decided
+  while implementing on 2026-12-23, see the notes of SPEC-0002.
 - **Copy** says "Could not copy" when the clipboard refuses the text, instead of nothing.

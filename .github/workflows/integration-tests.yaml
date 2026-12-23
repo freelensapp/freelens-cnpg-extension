@@ -1,5 +1,8 @@
 name: Integration tests
 
+# The short tests of every push and pull request: the extension in Freelens dev
+# on a bare kind cluster. The suite against the real CloudNativePG operator is
+# e2e-tests.yaml, which runs at night and when started by hand.
 on:
   push:
     branches:
@@ -20,24 +23,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Freelens releases the extension supports, by their tags.
+          # The Freelens releases the extension supports, by their tags, the
+          # same as in e2e-tests.yaml.
           - freelens_version: v2.1.0
 
     runs-on: ubuntu-24.04-arm
-    # The bring-up of the lab cluster takes up to 15 minutes, the scenarios
-    # about 10 on a laptop.
-    timeout-minutes: 90
+    timeout-minutes: 30
 
     env:
       DO_NOT_TRACK: "1"
+      # The bare cluster in place of the lab, for the scripts and the sessions
+      # alike. The paths are absolute because Freelens dev, which reads the
+      # kubeconfig from its profile, runs in another directory.
+      E2E_CLUSTER_NAME: cnpg-bare
+      E2E_STATE_DIR: ${{ github.workspace }}/.e2e-bare
+      E2E_KUBECONFIG: ${{ github.workspace }}/.e2e-bare/kubeconfig
       TURBOREPO_CACHE: ${{ github.workspace }}/freelens/.turbo
 
     steps:
       - name: Checkout plugin
         uses: actions/checkout@v7
 
-      # e2e/scripts/lib.sh is the single place where the versions of the lab
-      # cluster are pinned.
+      # e2e/scripts/lib.sh is the single place where the versions of the kind
+      # clusters are pinned.
       - name: Read the lab versions
         run: |
           source e2e/scripts/lib.sh
@@ -117,7 +125,7 @@ jobs:
       # browsers are never downloaded. `install-deps` still apt-installs the
       # shared libraries that Chromium (and thus Electron) needs to launch
       # under xvfb. It runs the playwright that pnpm-lock.yaml pins.
-      - name: Install Playwright's OS dependencies and the PostgreSQL client
+      - name: Install Playwright's OS dependencies
         run: |
           set -eo pipefail
           # `playwright install-deps` runs its own `apt-get update`/`install`,
@@ -130,10 +138,6 @@ jobs:
           Dir::State::lists "$PWD/.apt/state/lists";
           EOF
           pnpm exec playwright install-deps chromium
-          # psql and pg_isready, for the case that connects through a forwarded
-          # port (SPEC-0031); python3, which reads the diagnostic report back
-          # (SPEC-0038), is on the runner already.
-          sudo apt-get install -y --no-install-recommends postgresql-client
           # apt ran as root, so hand the cache dir back to the runner user for
           # the cache-save post step to read.
           sudo chown -R "$(id -u):$(id -g)" .apt
@@ -262,33 +266,23 @@ jobs:
           path: freelens/freelens/binaries
           key: ${{ steps.binaries-cache-restore.outputs.cache-primary-key }}
 
-      # kind only: the lab cluster is the repository's own (e2e/scripts), with
-      # its kubeconfig in .e2e/kubeconfig, as locally. kubectl is the runner's.
+      # kind only: the bare cluster is the repository's own (e2e/scripts), with
+      # its kubeconfig in .e2e-bare/kubeconfig, as locally. kubectl is the
+      # runner's.
       - name: Install kind
         uses: helm/kind-action@v1
         with:
           version: v${{ env.kind_version }}
           install_only: true
 
-      # Creates the kind cluster with the operator and the Barman Cloud plugin
-      # at the pinned versions, the object store and the fixtures.
-      - name: Start the CloudNativePG lab cluster
-        id: cluster-up
-        run: pnpm e2e:cluster:up
-        continue-on-error: true
+      # One node, with nothing of CloudNativePG (SPEC-0036).
+      - name: Start the bare cluster
+        run: pnpm e2e:bare:up
 
-      # The bring-up pulls a dozen images from three registries, and a pull
-      # that stalls on the runner leaves a deployment unavailable until the
-      # script gives up. The script is idempotent: a second run re-applies
-      # everything and waits again.
-      - name: Start the CloudNativePG lab cluster (retry)
-        if: steps.cluster-up.outcome == 'failure'
-        run: pnpm e2e:cluster:up
-
-      # A fresh profile whose preferences sync the lab's kubeconfig alone; the
-      # app accepts FREELENS_INTEGRATION_TESTING_DIR only under the system's
-      # temporary directory. The catalog then lists the lab cluster and nothing
-      # else.
+      # A fresh profile whose preferences sync the bare cluster's kubeconfig
+      # alone; the app accepts FREELENS_INTEGRATION_TESTING_DIR only under the
+      # system's temporary directory. The catalog then lists the bare cluster
+      # and nothing else.
       - name: Write the Freelens dev profile
         run: bash e2e/scripts/freelens-dev.sh --profile-only
         env:
@@ -322,14 +316,18 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      # The sessions run one file at a time against the one app: the install
-      # test, the views on the read-only fixtures, the terminal and the logs,
-      # and the writes and forms in their own namespace, each read back with
-      # kubectl on .e2e/kubeconfig. The pre-review pass is not part of it.
+      # Two files, one at a time against the one app: the extension installs and
+      # activates without errors, and its pages on a cluster without
+      # CloudNativePG show the installation guide. The sessions that need the
+      # operator run in e2e-tests.yaml.
       #
       # The tests are deterministic, so a failure is not retried.
       - name: Run integration tests
-        run: timeout 2400 pnpm --color=always test:integration --reporter=verbose --reporter=github-actions --includeTaskLocation
+        run: >-
+          timeout 600 pnpm --color=always test:integration
+          integration/__tests__/extensions.tests.ts
+          integration/__tests__/cnpg-bare.tests.ts
+          --reporter=verbose --reporter=github-actions --includeTaskLocation
         env:
           FREELENS_MAIN_LOG: ${{ runner.temp }}/freelens-dev.log
 
@@ -345,15 +343,15 @@ jobs:
       - name: Dump the cluster state
         if: failure()
         run: |
-          kubectl --kubeconfig .e2e/kubeconfig --context kind-cnpg-e2e get all,clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io,poolers.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io --all-namespaces --output wide || true
+          kubectl --kubeconfig .e2e-bare/kubeconfig --context kind-cnpg-bare get all --all-namespaces --output wide || true
 
       - name: Show Freelens dev output
         if: always()
         run: cat "${{ runner.temp }}/freelens-dev.log" || true
 
-      - name: Delete the CloudNativePG lab cluster
+      - name: Delete the bare cluster
         if: always()
-        run: pnpm e2e:cluster:down
+        run: pnpm e2e:bare:down
 
   integration-tests:
     name: integration tests

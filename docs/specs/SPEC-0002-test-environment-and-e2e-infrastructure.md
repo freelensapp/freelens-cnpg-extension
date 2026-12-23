@@ -151,10 +151,12 @@ Cases in this spec:
 
 ### CI (`.github/workflows/e2e-tests.yaml`)
 
-Copied from kubeswift: `ubuntu-24.04-arm` runner, Freelens checkout at the
-pinned tag built with the same caches as the integration workflow, kind and
-kubectl installed from `lib.sh` pins, `pnpm e2e`, artifacts uploaded on
-failure. Runs on every PR and on main.
+`ubuntu-24.04-arm` runner, Freelens checkout at the pinned tag built with the
+same caches as the integration workflow, kind installed at the version of
+`lib.sh`, `pnpm e2e:cluster:up`, Freelens dev, `pnpm test:integration`,
+artifacts uploaded on failure. Runs at night on main and when started by
+hand, never on a push or a pull request, which start the short
+`.github/workflows/integration-tests.yaml` only (see the notes, 2026-12-23).
 
 ### Safety
 
@@ -197,3 +199,31 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
   desktop` into the Docker config and every image pull hangs on the
   Keychain; the developer removes that key before running the scripts
   (documented in TRY-IT.md when it lands).
+- **When the suite runs, changed on 2026-12-23.** Until then the suite ran on
+  every pull request and on every push to main: 27 to 33 minutes a run in
+  December 2026, about ten of them to bring up seven PostgreSQL clusters, on
+  hosted runners that every repository of the organization shares.
+  - Decided by the lead maintainer on 2026-12-23: on a pull request and on a
+    push to main only short tests run, the unit tests and a short test in
+    Freelens on a kind cluster with the definitions and fixtures, about ten
+    minutes at most; the suite that needs the real operator runs at night on
+    main and when someone starts it by hand, before a release and on the
+    branch of an update of the operator before it is merged.
+  - Decided while implementing on 2026-12-23: the suite is back in
+    `e2e-tests.yaml`, which SPEC-0030 had merged into
+    `integration-tests.yaml`, and starts at 06:17 UTC; a first job skips a
+    night on which the last commit of main is thirty hours old or more, except
+    on Monday; no path filter starts the suite, because the updates of the
+    actions edit the workflow files; `integration-tests.yaml` keeps its name
+    and the names of its jobs and runs `extensions.tests.ts` and
+    `cnpg-bare.tests.ts` with nothing of the operator, on the bare cluster of
+    SPEC-0036, with a limit of 30 minutes; the suite is also run by hand
+    before the merge of a change to what only it proves and on the branch of
+    an update of a component of the test environment (TESTING.md, "When each
+    suite runs").
+  - Not done yet: the repository has no fixtures of the CloudNativePG kinds,
+    so the short test on the definitions and fixtures is still to write. Until
+    it is, a pull request opens in Freelens only the pages of a cluster without
+    the operator: the views with their data are covered there by the unit
+    tests, and in Freelens by the suite with the operator, at night.
+  - No case was removed or changed, and the suite runs locally as before.
