@@ -116,7 +116,8 @@ a disposable cluster. The pass is read-only.
   never drift. The checks live in `integration/helpers/cnpg-design-checks.ts`
   and are shared by the pass and by the E2E suite, where the column grammar,
   the empty cell, the nested link, the authored color and the LSN sandwich
-  checks now run on every pull request.
+  checks run with every run of the suite: on every pull request until
+  2026-12-23, at night and by hand since (SPEC-0002, notes).
 - What the first runs of the pass taught: every view follows the namespace
   filter, so the pass selects the fixtures' namespace before it walks; the
   host draws the sort arrow of a list header as an icon font ligature, which

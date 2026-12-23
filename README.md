@@ -462,6 +462,11 @@ created, never to another cluster. The cases of the Connect section and of
 the diagnostic report also need `psql`, `pg_isready` and `python3` on the
 `PATH`. Without Freelens dev or the cluster the tests are skipped.
 
+In CI a pull request runs the unit tests and two short sessions on a kind
+cluster without the operator. The suite with the real operator runs at night
+on `main` and when started by hand, and it is run before the merge of a change
+that only it proves; TESTING.md says when and how.
+
 Optional variables:
 
 - `E2E_CLUSTER_NAME`: the kind cluster, `cnpg-e2e` by default, used through

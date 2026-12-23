@@ -37,9 +37,17 @@ in place from the Extensions page and drives the renderer with Playwright.
 checks that it activates without errors; the scenarios of layer 3 run in the
 same sessions. The files live in this repository and are type-checked with
 it (`pnpm type:check:integration`); `vitest.integration.config.ts` runs them
-one file at a time. A session collects the errors of the renderer console
-and of the main log (`FREELENS_MAIN_LOG`, the output of `pnpm dev`) and
-fails on any of them, except the `409` of a cluster that rule W6 retries.
+one file at a time.
+
+A session collects the errors of the renderer console and of the main log
+(`FREELENS_MAIN_LOG`, the output of `pnpm dev`) and fails on any of them,
+except the `409` of a cluster that rule W6 retries.
+
+On a pull request two files run, on a kind cluster with nothing of
+CloudNativePG: `extensions.tests.ts` and `cnpg-bare.tests.ts` (the
+installation guide, SPEC-0036). The other sessions need the operator: they
+are the E2E suite (layer 3) and the pre-review pass (layer 4). See "When each
+suite runs".
 
 ### 3. E2E tests (Playwright, against a kind cluster with the real operator)
 
@@ -71,7 +79,7 @@ certificate), and every such fixture says so in a comment.
 | `pnpm e2e:cluster:down` | Deletes the cluster and its kubeconfig                                                                                                                                                                                                                                                               |
 | `pnpm e2e:freelens`     | Writes a fresh profile under `/tmp` that syncs the cluster's kubeconfig alone and starts Freelens dev on it (`--profile-only` writes the profile only, for CI)                                                                                                                                       |
 | `pnpm test:integration` | Runs the scenarios against the running Freelens dev and the cluster; a session skips with a warning when either is missing, and fails in CI                                                                                                                                                          |
-| `pnpm e2e:bare:up`      | Creates `cnpg-bare`, a one-node kind cluster without CloudNativePG, for `cnpg-bare.tests.ts` (the installation guide, SPEC-0036); `pnpm e2e:bare:down` deletes it                                                                                                                                    |
+| `pnpm e2e:bare:up`      | Creates `cnpg-bare`, a one-node kind cluster without CloudNativePG, for `cnpg-bare.tests.ts` (the installation guide, SPEC-0036), locally and on every pull request; `pnpm e2e:bare:down` deletes it                                                                                                 |
 
 `pnpm e2e:cluster:up` is idempotent, so it doubles as "re-apply the fixtures".
 
@@ -131,7 +139,9 @@ The details of this layer are specified in SPEC-0002 and evolve with it.
   names a server other than a local one is refused, by the script and by
   the sessions.
 
-Runs in CI on every PR through `.github/workflows/integration-tests.yaml`.
+It runs in CI at night and when started by hand, through
+`.github/workflows/e2e-tests.yaml`, and never on a pull request: see "When
+each suite runs".
 
 ### 4. Agent-driven testing during development, and the pre-review pass
 
@@ -155,6 +165,71 @@ codified graduates into the E2E suite (layer 3) as a permanent
 non-regression test. Exploratory verification is allowed to stay
 exploratory only until it stabilizes.
 
+## When each suite runs
+
+The hosted runners are shared by every repository of the organization, and
+the suite with the real operator takes about half an hour. So a push and a
+pull request start the short tests only (SPEC-0002, notes).
+
+| Tests                                                                                | Workflow                 | On a pull request and on a push to main | At night on main | By hand |
+| ------------------------------------------------------------------------------------ | ------------------------ | --------------------------------------- | ---------------- | ------- |
+| Unit tests (layer 1)                                                                 | `unit-tests.yaml`        | yes                                     | no               | yes     |
+| `extensions.tests.ts` and `cnpg-bare.tests.ts`, on the bare cluster (layer 2)        | `integration-tests.yaml` | yes                                     | no               | yes     |
+| Every session except the pre-review, on the cluster with the real operator (layer 3) | `e2e-tests.yaml`         | no                                      | yes, 06:17 UTC   | yes     |
+| The pre-review pass (layer 4)                                                        | none                     | no                                      | no               | locally |
+
+A run of the night first looks at main. It goes on when the last commit is
+less than thirty hours old. With no such commit it goes on only on Monday,
+for what changes outside the repository; on the other days the suite is
+skipped and the run is green.
+
+### When to run the E2E suite by hand
+
+The checks of a pull request say nothing about the views, the writes and the
+live data against a real operator. The E2E suite runs by hand, on the runners
+or locally:
+
+- before the merge of a change to what only this suite proves: a view, a
+  write action, a creation form, the live data, the terminal, the logs, the
+  port forward, the fixtures, the scripts of the cluster, the sessions
+  themselves or `e2e-tests.yaml`;
+- before the merge of an update of the operator, or of another component of
+  the test environment (the pins of `e2e/scripts/lib.sh`, the Freelens
+  release of the workflow), on the branch of the update;
+- before a release, on main.
+
+On the runners, from any checkout:
+
+```sh
+gh workflow run e2e-tests.yaml --ref <branch>
+gh run list --workflow e2e-tests.yaml --branch <branch>
+```
+
+Locally, with the prerequisites of layer 3:
+
+```sh
+pnpm build
+pnpm e2e:cluster:up
+pnpm e2e:freelens        # in another terminal
+pnpm test:integration
+pnpm e2e:cluster:down
+```
+
+The short tests of a pull request run locally in the same way, on the bare
+cluster. The state folder is an absolute path, because Freelens dev runs in
+its own checkout and reads the kubeconfig from there:
+
+```sh
+pnpm build
+pnpm e2e:bare:up
+export E2E_CLUSTER_NAME=cnpg-bare E2E_STATE_DIR="$PWD/.e2e-bare"
+export E2E_KUBECONFIG="$E2E_STATE_DIR/kubeconfig"
+pnpm e2e:freelens        # in another terminal, with the same variables
+pnpm test:integration \
+  integration/__tests__/extensions.tests.ts integration/__tests__/cnpg-bare.tests.ts
+pnpm e2e:bare:down
+```
+
 ## Domain correctness checks
 
 The audience of this extension knows CloudNativePG well, so the suite also
@@ -177,7 +252,10 @@ is part of the runner.
 ## Non-regression policy
 
 - Each spec lists its regression tests by name (test file + case).
-- CI runs all layers on every PR; a red layer blocks merge.
+- CI runs the unit tests and the short integration tests on every PR; a red
+  one blocks merge. A PR that changes what only the E2E suite proves also
+  needs a green run of that suite before the merge ("When to run the E2E
+  suite by hand").
 - When a bug is found (by CI, manual testing, or in the field), the fix PR
   must add a test that fails without the fix. No silent fixes.
 - A test weakened to tolerate an unexplained difference (a platform, a

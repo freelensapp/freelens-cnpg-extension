@@ -131,7 +131,9 @@ each is read back on the kind cluster before and after the port.
   v0.15.1. `pnpm e2e:freelens` (`e2e/scripts/freelens-dev.sh`) starts Freelens dev on a fresh profile
   that syncs the lab's kubeconfig alone; `pnpm e2e` and `run-suite.sh`, which ran the suite inside a
   Freelens 1.x checkout, are gone. The integration workflow of the template, with the kind cluster of
-  the repository, replaces `e2e-tests.yaml` and the 1.x `integration-tests.yaml`.
+  the repository, replaces `e2e-tests.yaml` and the 1.x `integration-tests.yaml`. Since 2026-12-23 the
+  suite with the operator is in `e2e-tests.yaml` again, and `integration-tests.yaml` is a short run on a
+  cluster without it (SPEC-0002, notes).
 - **The themes of the pre-review (feature E).** The theme switch is checked on the cluster frame
   (`theme-light` on its body). In 1.0.0 the dark walk ran on the default theme of the profile, the
   light one, so its "dark" screenshots were light and the dark theme was never reviewed by the pass.

@@ -210,8 +210,9 @@ Other dependencies ARE bundled into the extension output (`cronstrue`, `js-yaml`
 - **Renovate** (`.renovaterc.json`, the template's): every library and tool that Freelens also has takes the version
   Freelens has on `main`.
 - **Workflows** (`.github/workflows/`): build and checks, type check, unit tests, Trunk, mise.lock, OSV, the
-  integration suite, dedupe, version, tag and release, the cache cleanup, the Claude agent. A change to a workflow is
-  proposed under `github-workflow-fix/` (see "Modifying GitHub Actions Workflows").
+  short integration tests on a cluster without the operator, the E2E suite with the real operator (at night and by
+  hand, never on a pull request), dedupe, version, tag and release, the cache cleanup, the Claude agent. A change to a
+  workflow is proposed under `github-workflow-fix/` (see "Modifying GitHub Actions Workflows").
 
 ## Code Style
 
@@ -284,6 +285,7 @@ Code in `src/common/` is shared between both processes.
 5. **For TypeScript/TSX, JS, JSON, CSS/SCSS, HTML files:** run `pnpm biome:fix` (or `biome check` directly if `biome` is installed locally)
 6. **For Markdown, YAML, and other formats:** run `pnpm trunk:fix` (or `trunk check` directly if `trunk` is installed locally)
 7. **Full build** when in doubt about cached state: `pnpm clean:all && pnpm build`
+8. **Run the E2E suite before the merge** of a change to what only the real operator proves (a view, a write action, a creation form, the live data, the terminal, the logs, the fixtures), of an update of the operator or of another component of the test environment, and before a release. No push or pull request starts it: run it locally (`pnpm e2e:cluster:up`, `pnpm e2e:freelens`, then `pnpm test:integration`) or on the branch with `gh workflow run e2e-tests.yaml --ref <branch>`. See "When each suite runs" in `docs/development/TESTING.md`
 
 ## GitHub Actions (Claude Code Action) Rules
 
