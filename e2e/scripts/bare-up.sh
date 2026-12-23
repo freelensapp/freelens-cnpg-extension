@@ -4,11 +4,12 @@
 #
 # `pnpm e2e:bare:up` (SPEC-0036): a kind cluster with nothing of CloudNativePG,
 # one node, for the installation guide the extension shows where the operator
-# is missing. Its kubeconfig is .e2e-bare/kubeconfig; Freelens dev runs on it
-# with `E2E_CLUSTER_NAME=cnpg-bare E2E_STATE_DIR=.e2e-bare pnpm e2e:freelens`,
-# and `integration/__tests__/cnpg-bare.tests.ts` runs against it with the same
-# variables. `pnpm e2e:bare:down` deletes it. The Integration tests workflow,
-# which every pull request starts, runs on this cluster.
+# is missing. Its kubeconfig is .e2e-bare/kubeconfig. Freelens dev
+# (`pnpm e2e:freelens`) and `integration/__tests__/cnpg-bare.tests.ts` run on it
+# with `E2E_CLUSTER_NAME=cnpg-bare E2E_KUBECONFIG="$PWD/.e2e-bare/kubeconfig"`,
+# an absolute path because Freelens dev runs in its own checkout.
+# `pnpm e2e:bare:down` deletes it. The Integration tests workflow, which every
+# pull request starts, runs on this cluster.
 
 set -euo pipefail
 

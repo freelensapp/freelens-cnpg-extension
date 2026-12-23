@@ -205,6 +205,9 @@ gh workflow run e2e-tests.yaml --ref <branch>
 gh run list --workflow e2e-tests.yaml --branch <branch>
 ```
 
+The run tests the head of the branch, not its merge with main, and the branch
+must hold `e2e-tests.yaml`: bring it up to date with main first.
+
 Locally, with the prerequisites of layer 3:
 
 ```sh
@@ -216,14 +219,13 @@ pnpm e2e:cluster:down
 ```
 
 The short tests of a pull request run locally in the same way, on the bare
-cluster. The state folder is an absolute path, because Freelens dev runs in
-its own checkout and reads the kubeconfig from there:
+cluster. The path of the kubeconfig is absolute, because Freelens dev reads it
+and runs in its own checkout:
 
 ```sh
 pnpm build
 pnpm e2e:bare:up
-export E2E_CLUSTER_NAME=cnpg-bare E2E_STATE_DIR="$PWD/.e2e-bare"
-export E2E_KUBECONFIG="$E2E_STATE_DIR/kubeconfig"
+export E2E_CLUSTER_NAME=cnpg-bare E2E_KUBECONFIG="$PWD/.e2e-bare/kubeconfig"
 pnpm e2e:freelens        # in another terminal, with the same variables
 pnpm test:integration \
   integration/__tests__/extensions.tests.ts integration/__tests__/cnpg-bare.tests.ts

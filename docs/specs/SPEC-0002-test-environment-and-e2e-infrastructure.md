@@ -210,15 +210,15 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
     the real operator runs at night on main and when someone starts it by
     hand, before a release and on the branch of an update of the operator or
     of a component of the test environment before it is merged.
-  - Decided while implementing on 2026-12-23: the suite is in
-    `e2e-tests.yaml`, the workflow SPEC-0030 had merged into
-    `integration-tests.yaml`, at 06:17 UTC; a first job skips a night on which
-    the last commit of main is thirty hours old or more, except on Monday; no
-    path filter starts the suite, because the updates of the actions edit the
-    workflow files; `integration-tests.yaml` keeps its name and the names of
-    its jobs and runs `extensions.tests.ts` and `cnpg-bare.tests.ts` with
-    nothing of the operator, on the bare cluster of SPEC-0036, with a limit of
-    30 minutes; the suite is also
-    run by hand before the merge of a change to what only it proves
-    (TESTING.md, "When each suite runs").
+  - Decided while implementing on 2026-12-23: the suite is back in
+    `e2e-tests.yaml`, which SPEC-0030 had merged into
+    `integration-tests.yaml`, and starts at 06:17 UTC; a first job skips a
+    night on which the last commit of main is thirty hours old or more, except
+    on Monday; no path filter starts the suite, because the updates of the
+    actions edit the workflow files; `integration-tests.yaml` keeps its name
+    and the names of its jobs and runs `extensions.tests.ts` and
+    `cnpg-bare.tests.ts` with nothing of the operator, on the bare cluster of
+    SPEC-0036, with a limit of 30 minutes; the suite is also run by hand
+    before the merge of a change to what only it proves (TESTING.md, "When
+    each suite runs").
   - No case was removed or changed, and the suite runs locally as before.
