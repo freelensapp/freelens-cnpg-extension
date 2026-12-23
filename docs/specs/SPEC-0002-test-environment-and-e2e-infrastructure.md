@@ -205,11 +205,10 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
   hosted runners that every repository of the organization shares.
   - Decided by the lead maintainer on 2026-12-23: on a pull request and on a
     push to main only short tests run, the unit tests and a short test in
-    Freelens on a kind cluster with the definitions and fixtures or with
-    nothing of the operator, about ten minutes at most; the suite that needs
-    the real operator runs at night on main and when someone starts it by
-    hand, before a release and on the branch of an update of the operator or
-    of a component of the test environment before it is merged.
+    Freelens on a kind cluster with the definitions and fixtures, about ten
+    minutes at most; the suite that needs the real operator runs at night on
+    main and when someone starts it by hand, before a release and on the
+    branch of an update of the operator before it is merged.
   - Decided while implementing on 2026-12-23: the suite is back in
     `e2e-tests.yaml`, which SPEC-0030 had merged into
     `integration-tests.yaml`, and starts at 06:17 UTC; a first job skips a
@@ -219,6 +218,12 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
     and the names of its jobs and runs `extensions.tests.ts` and
     `cnpg-bare.tests.ts` with nothing of the operator, on the bare cluster of
     SPEC-0036, with a limit of 30 minutes; the suite is also run by hand
-    before the merge of a change to what only it proves (TESTING.md, "When
-    each suite runs").
+    before the merge of a change to what only it proves and on the branch of
+    an update of a component of the test environment (TESTING.md, "When each
+    suite runs").
+  - Not done yet: the repository has no fixtures of the CloudNativePG kinds,
+    so the short test on the definitions and fixtures is still to write. Until
+    it is, a pull request opens in Freelens only the pages of a cluster without
+    the operator: the views with their data are covered there by the unit
+    tests, and in Freelens by the suite with the operator, at night.
   - No case was removed or changed, and the suite runs locally as before.
