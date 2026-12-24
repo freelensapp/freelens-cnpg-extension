@@ -169,6 +169,11 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
 - Unit: `e2e/scripts` has none (bash); the health-model fixtures of
   SPEC-0003 reuse the objects this cluster produces, exported once with
   `kubectl get -o yaml` and trimmed.
+- Unit: `src/common/workflows.test.ts` holds the schedule of
+  `e2e-tests.yaml`, the step that decides whether a run of the schedule runs
+  the suite and the jobs that read its answer: it takes the scripts of the
+  step and of the last job from the workflow file and runs them, the first
+  with a `gh` of its own (see the notes, 2026-12-23).
 - Integration: the scaffold's activation case, unchanged.
 - E2E: cases 1 to 3 above; every later spec appends its cases to the same
   file.
@@ -211,9 +216,22 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
     branch of an update of the operator before it is merged.
   - Decided while implementing on 2026-12-23: the suite is back in
     `e2e-tests.yaml`, which SPEC-0030 had merged into
-    `integration-tests.yaml`, and starts at 06:17 UTC; a first job skips a
-    night on which the last commit of main is thirty hours old or more, except
-    on Monday; no path filter starts the suite, because the updates of the
+    `integration-tests.yaml`, and its schedule has two entries at 06:17 UTC,
+    one for Monday and one for the other days; GitHub starts a scheduled run
+    later than its entry, by hours on some days, so that hour is when a run is
+    due and not when it starts, and a first job decides by the commit and
+    reads no clock: a run that the entry of Monday started always runs the
+    suite, a run that the other entry started skips it only when the run
+    of the schedule just before it on the same commit, the one with the
+    highest id below its own, has ended in success, which the job asks the
+    Actions API of GitHub, and when the request to the API fails the suite
+    runs; so a commit of main is tried by the first run of the schedule that
+    sees it, after a run of the schedule that did not succeed the next one
+    runs the suite again, after a run of the entry of Monday too, a run
+    that is still going or waiting has not succeeded, and a run started by
+    hand is not counted either way; a run reads only the run just before
+    it, so the run to start again is the last run of the schedule, not an
+    older one; no path filter starts the suite, because the updates of the
     actions edit the workflow files; `integration-tests.yaml` keeps its name
     and the names of its jobs and runs `extensions.tests.ts` and
     `cnpg-bare.tests.ts` with nothing of the operator, on the bare cluster of

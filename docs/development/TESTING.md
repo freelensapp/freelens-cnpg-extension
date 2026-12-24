@@ -178,10 +178,57 @@ pull request start the short tests only (SPEC-0002, notes).
 | Every session except the pre-review, on the cluster with the real operator (layer 3) | `e2e-tests.yaml`         | no                                      | yes, 06:17 UTC   | yes     |
 | The pre-review pass (layer 4)                                                        | none                     | no                                      | no               | locally |
 
-A run of the night first looks at main. It goes on when the last commit is
-less than thirty hours old. With no such commit it goes on only on Monday,
-for what changes outside the repository; on the other days the suite is
-skipped and the run is green.
+The schedule of `e2e-tests.yaml` has two entries at 06:17 UTC, one for Monday
+and one for the other days. GitHub starts a scheduled run later than its
+entry, by hours on some days, so the hour of an entry is when a run is due and
+not when it starts. For that reason the first job of a run of the schedule
+reads no clock and decides by the commit:
+
+- a run that the entry of Monday started always runs the suite, for what
+  changes outside the repository;
+- a run that the other entry started asks the Actions API of GitHub for the
+  run of the schedule of this workflow just before it on the same commit, the
+  one with the highest id below its own. When that run has ended in success,
+  the suite is skipped and the run is short and green. In every other case the
+  suite runs: with no earlier run, or when the one before it failed, was
+  cancelled, timed out, ended in any other way, or is still going or waiting;
+- when the request to the API fails, the suite runs, whatever came before. A
+  request that does not return is stopped with the first job at its limit, 5
+  minutes: the suite does not run in that run, which does not end in success,
+  so the next run of the schedule tries again.
+
+So a commit of main is tried by the first run of the schedule that sees it,
+whenever that run starts. After a run of the schedule that did not succeed,
+the next one runs the suite again, and so on until one succeeds or main moves.
+This holds after a run of the entry of Monday too: when it fails on a commit
+that had passed, the run of the next day tries again. After a success the runs
+of the other entry skip the suite until main moves, and the entry of Monday
+still runs it. A run that skipped the suite ends in success: it skipped
+because the run just before it had ended in success. So, as long as nobody
+starts an old run again, a row of successes starts with a run that ran the
+suite.
+
+A run that is still going, or waiting for a runner, has not succeeded: when
+the next run of the schedule on the same commit starts in the meantime, it
+runs the suite. The list of runs that GitHub gives can lack a run created in
+the last few seconds, so two runs created within seconds of each other may not
+see each other. Only runs of the schedule are read, so a run started by hand,
+which always runs the suite, is not counted either way: a commit that passed
+only by hand is still tried by the next run of the schedule, and after a
+failed run of the schedule a run by hand that passes does not stop the next
+run of the schedule from trying again.
+
+The first job reads only the runs before its own, the ones with a lower id, so
+a run of the schedule that is started again does not read the runs that came
+after it. It reads them as they are when it asks: a run that was started again
+counts as still going while its new try is going, and then with the result of
+that try. Start again the last run of the schedule, not an older one: a run
+reads only the run just before it. A run that skipped the suite decides again
+when it is started again, and skips again as long as the run before it still
+shows success: to run the suite, start the workflow by hand.
+
+`src/common/workflows.test.ts` holds this rule: it takes the script of the
+first job from the workflow file and runs it with a `gh` of its own.
 
 ### When to run the E2E suite by hand
 

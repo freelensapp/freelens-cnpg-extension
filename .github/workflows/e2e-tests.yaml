@@ -5,20 +5,35 @@ name: E2E tests
 # it runs at night on main and when started by hand, and no push or pull
 # request starts it, a change to this file included: "When each suite runs" in
 # docs/development/TESTING.md says when to start it by hand.
+#
+# The schedule has two entries at the same hour and minute, one for Monday and
+# one for the other days, so that the first job knows which of them started
+# the run.
 on:
   schedule:
-    - cron: 17 6 * * *
+    - cron: 17 6 * * 0,2-6
+    - cron: 17 6 * * 1
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
 jobs:
-  # A run of the night has something to prove when main moved since the night
-  # before: its last commit is less than thirty hours old, which leaves room
-  # for a run that starts late. With no such commit it runs once a week, on
-  # Monday, for what changes outside the repository. A run started by hand
-  # always runs.
+  # Decides whether a run of the schedule runs the suite. A run that the entry
+  # of Monday started always does, for what changes outside the repository. A
+  # run that the other entry started skips it only when the run of the
+  # schedule just before it on the same commit, the one with the highest id
+  # below its own, has ended in success. So after a run that did not succeed
+  # the next one tries again, and a run that is still going or waiting has not
+  # succeeded. A run started by hand always runs the suite.
+  #
+  # The step asks GitHub what was tried and reads no clock, because GitHub
+  # starts a scheduled run later than its entry, by hours on some days. Only
+  # the runs before this one are read (`.id <` its id), so a run started again
+  # does not read the runs that came after it. A run that skipped the suite
+  # ends in success, and the next run reads it like any other: it skipped
+  # because the run just before it had ended in success. When the request to
+  # the API fails, the suite runs.
   night:
     name: reason to run
 
@@ -28,23 +43,33 @@ jobs:
     outputs:
       run: ${{ steps.decide.outputs.run }}
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+    permissions:
+      actions: read
 
+    steps:
       - name: Decide
         id: decide
         run: |
           run=true
           if [ "${GITHUB_EVENT_NAME}" = schedule ]; then
-            age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
-            day=$(date -u +%u)
-            if [ "${age}" -ge 108000 ] && [ "${day}" != 1 ]; then
-              run=false
+            if [ "${SCHEDULE##* }" = 1 ]; then
+              echo "The entry of Monday started the run: run=${run}"
+            else
+              file="${GITHUB_WORKFLOW_REF%@*}"
+              if last=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${file##*/}/runs?event=schedule&head_sha=${GITHUB_SHA}&per_page=100" --jq "[.workflow_runs[] | select(.id < ${GITHUB_RUN_ID})] | max_by(.id) | .conclusion // .status // \"none\""); then
+                if [ "${last}" = success ]; then
+                  run=false
+                fi
+                echo "The last earlier run of the schedule on ${GITHUB_SHA}: ${last}: run=${run}"
+              else
+                echo "The earlier runs of the schedule could not be read: run=${run}"
+              fi
             fi
-            echo "The last commit of main is ${age} seconds old and the day of the week is ${day}: run=${run}"
           fi
           echo "run=${run}" >> "${GITHUB_OUTPUT}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
 
   test-e2e:
     name: "e2e tests with Freelens ${{ matrix.freelens_version }}"
@@ -391,8 +416,10 @@ jobs:
         if: always()
         run: pnpm e2e:cluster:down
 
-  # Passes when the suite passed, and when the night had no reason to run it.
-  # Fails on everything else, a job that failed or was cancelled included.
+  # Passes when the suite passed, and when the first job skipped it because
+  # the run of the schedule just before this one on the same commit had ended
+  # in success. Fails on everything else, a job that failed or was cancelled
+  # included.
   e2e-tests:
     name: e2e tests
 
@@ -407,7 +434,7 @@ jobs:
         run: |
           case "${NIGHT}/${RUN}/${RESULT}" in
             success/true/success) echo "The suite passed" ;;
-            success/false/skipped) echo "No reason to run tonight, the suite was skipped" ;;
+            success/false/skipped) echo "The run of the schedule just before this one on this commit ended in success, the suite was skipped" ;;
             *)
               echo "::error::reason to run: ${NIGHT}, run=${RUN}, suite: ${RESULT}"
               exit 1
