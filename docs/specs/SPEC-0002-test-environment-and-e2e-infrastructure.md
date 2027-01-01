@@ -149,14 +149,15 @@ Cases in this spec:
 4. An http-scheme instance is not available on 1.30 (every new pod is
    TLS); the http branch of the scheme detector is covered by a unit test.
 
-### CI (`.github/workflows/e2e-tests.yaml`)
+### Where the suite runs
 
-`ubuntu-24.04-arm` runner, Freelens checkout at the pinned tag built with the
-same caches as the integration workflow, kind installed at the version of
-`lib.sh`, `pnpm e2e:cluster:up`, Freelens dev, `pnpm test:integration`,
-artifacts uploaded on failure. Runs at night on main and when started by
-hand, never on a push or a pull request, which start the short
-`.github/workflows/integration-tests.yaml` only (see the notes, 2026-12-23).
+On a workstation: `pnpm e2e:cluster:up`, Freelens dev at the release that
+`.github/workflows/integration-tests.yaml` names, `pnpm test:integration` with
+`CI` and `FREELENS_MAIN_LOG` set, so that a missing app or cluster and an error
+of the main process fail it (TESTING.md, "The E2E suite on a workstation"). No
+workflow runs it: a push and a pull request start the short
+`integration-tests.yaml` only, on a cluster without the operator (see the
+notes, 2026-12-23 and 2027-01-01).
 
 ### Safety
 
@@ -169,11 +170,10 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
 - Unit: `e2e/scripts` has none (bash); the health-model fixtures of
   SPEC-0003 reuse the objects this cluster produces, exported once with
   `kubectl get -o yaml` and trimmed.
-- Unit: `src/common/workflows.test.ts` holds the schedule of
-  `e2e-tests.yaml`, the step that decides whether a run of the schedule runs
-  the suite and the jobs that read its answer: it takes the scripts of the
-  step and of the last job from the workflow file and runs them, the first
-  with a `gh` of its own (see the notes, 2026-12-23).
+- Unit: `src/common/workflows.test.ts` reads the workflow files and holds
+  that none brings a cluster with the operator up or runs a session that needs
+  it, and that no job that runs a test has a limit over 30 minutes or runs on
+  a schedule (see the notes, 2027-01-01).
 - Integration: the scaffold's activation case, unchanged.
 - E2E: cases 1 to 3 above; every later spec appends its cases to the same
   file.
@@ -245,3 +245,10 @@ The scripts only ever touch the `cnpg-e2e` kind cluster and the
     the operator: the views with their data are covered there by the unit
     tests, and in Freelens by the suite with the operator, at night.
   - No case was removed or changed, and the suite runs locally as before.
+- **Where the suite runs, changed on 2027-01-01.** On a workstation only, when
+  TESTING.md says that it is due: a run held a hosted runner, which the
+  repositories of the organization share, for about half an hour.
+  `e2e-tests.yaml` is gone, with its schedule and the job that decided its
+  runs; no case is. A run counts when it is as strict as the workflow was, with
+  `CI` and `FREELENS_MAIN_LOG` set, and the pull request names it. The limit of
+  the unit tests went from 60 minutes to the 30 of the integration tests.

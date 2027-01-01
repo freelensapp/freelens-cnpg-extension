@@ -384,8 +384,8 @@ pod name, and everything after that happens in your terminal.
   copied to finish the job by hand.
 - The deprecated in-tree `barmanObjectStore` backup method is shown where it
   exists, with a badge, and never generated.
-- The suites run on macOS locally and on Linux in CI; Open psql on Windows
-  depends on `kubectl` being on the PATH of the Freelens terminal.
+- The suites run on macOS and on Linux; Open psql on Windows depends on
+  `kubectl` being on the PATH of the Freelens terminal.
 
 ## Development
 
@@ -460,12 +460,13 @@ pnpm e2e:cluster:down
 The writes go to the namespace `cnpg-e2e-actions` of the cluster the script
 created, never to another cluster. The cases of the Connect section and of
 the diagnostic report also need `psql`, `pg_isready` and `python3` on the
-`PATH`. Without Freelens dev or the cluster the tests are skipped.
+`PATH`. Without Freelens dev or the cluster the tests are skipped, or fail
+when `CI` is set.
 
 In CI a pull request runs the unit tests and two short sessions on a kind
-cluster without the operator. The suite with the real operator runs at night
-on `main` and when started by hand, and it is run before the merge of a change
-that only it proves; TESTING.md says when and how.
+cluster without the operator. The suite with the real operator runs on a
+workstation, before the merge of a change that only it proves and before a
+release; TESTING.md says when and how.
 
 Optional variables:
 

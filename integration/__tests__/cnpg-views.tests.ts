@@ -1135,6 +1135,9 @@ describe.skipIf(!(await appReady({ cluster: true })))("CloudNativePG extension a
       await cluster.openCnpgPage(frame, "cnpg-databases-databaseroles", "Database Roles");
       await cluster.selectNamespace(frame);
 
+      // The whole years left until the `validUntil` of the role in e2e/fixtures/70-databases.yaml, one less every year.
+      const years = Math.floor((Date.parse("2035-01-01T00:00:00Z") - Date.now()) / (365.25 * 24 * 60 * 60 * 1000));
+
       await cluster.expectRow(
         frame,
         "e2e-role-reporting",
@@ -1142,7 +1145,7 @@ describe.skipIf(!(await appReady({ cluster: true })))("CloudNativePG extension a
         "reporting",
         "Login",
         "pg_monitor",
-        "in 8 years",
+        `in ${years} years`,
         "Applied",
       );
       await cluster.expectRow(
