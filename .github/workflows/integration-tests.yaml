@@ -1,8 +1,9 @@
 name: Integration tests
 
 # The short tests of every push and pull request: the extension in Freelens dev
-# on a bare kind cluster. The suite against the real CloudNativePG operator is
-# e2e-tests.yaml, which runs at night and when started by hand.
+# on a bare kind cluster. The suite against the real CloudNativePG operator
+# runs on a workstation and no workflow starts it: "When each suite runs" in
+# docs/development/TESTING.md.
 on:
   push:
     branches:
@@ -23,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Freelens releases the extension supports, by their tags, the
-          # same as in e2e-tests.yaml.
+          # The Freelens releases the extension supports, by their tags. The
+          # suite that runs on a workstation takes them from here.
           - freelens_version: v2.1.0
 
     runs-on: ubuntu-24.04-arm
@@ -319,7 +320,7 @@ jobs:
       # Two files, one at a time against the one app: the extension installs and
       # activates without errors, and its pages on a cluster without
       # CloudNativePG show the installation guide. The sessions that need the
-      # operator run in e2e-tests.yaml.
+      # operator run on a workstation.
       #
       # The tests are deterministic, so a failure is not retried.
       - name: Run integration tests

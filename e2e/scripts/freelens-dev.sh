@@ -6,7 +6,7 @@
 # developer's clusters.
 #
 #   e2e/scripts/freelens-dev.sh                 write the profile and run `pnpm dev` of the Freelens checkout
-#   e2e/scripts/freelens-dev.sh --profile-only  write the profile only (the CI workflows start Freelens themselves)
+#   e2e/scripts/freelens-dev.sh --profile-only  write the profile only (integration-tests.yaml starts Freelens itself)
 #
 # The kubeconfig is the one of lib.sh (E2E_KUBECONFIG, under E2E_STATE_DIR):
 # `E2E_CLUSTER_NAME=cnpg-demo E2E_STATE_DIR=.demo` points it at the demo

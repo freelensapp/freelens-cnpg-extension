@@ -78,7 +78,7 @@ certificate), and every such fixture says so in a comment.
 | `pnpm e2e:cluster:up`   | Creates the cluster, installs the CSI hostpath driver with the snapshot controller, cert-manager, the operator, the Barman Cloud plugin and the object store, applies the fixture clusters (one of them on the CSI storage class, with a cold volume snapshot backup) and waits for them to be ready |
 | `pnpm e2e:cluster:down` | Deletes the cluster and its kubeconfig                                                                                                                                                                                                                                                               |
 | `pnpm e2e:freelens`     | Writes a fresh profile under `/tmp` that syncs the cluster's kubeconfig alone and starts Freelens dev on it (`--profile-only` writes the profile only, for CI)                                                                                                                                       |
-| `pnpm test:integration` | Runs the scenarios against the running Freelens dev and the cluster; a session skips with a warning when either is missing, and fails in CI                                                                                                                                                          |
+| `pnpm test:integration` | Runs the scenarios against the running Freelens dev and the cluster; a session skips with a warning when either is missing, and fails when `CI` is set                                                                                                                                               |
 | `pnpm e2e:bare:up`      | Creates `cnpg-bare`, a one-node kind cluster without CloudNativePG, for `cnpg-bare.tests.ts` (the installation guide, SPEC-0036), locally and on every pull request; `pnpm e2e:bare:down` deletes it                                                                                                 |
 
 `pnpm e2e:cluster:up` is idempotent, so it doubles as "re-apply the fixtures".
@@ -139,9 +139,8 @@ The details of this layer are specified in SPEC-0002 and evolve with it.
   names a server other than a local one is refused, by the script and by
   the sessions.
 
-It runs in CI at night and when started by hand, through
-`.github/workflows/e2e-tests.yaml`, and never on a pull request: see "When
-each suite runs".
+No workflow runs it: it runs on a workstation when it is due, see "When each
+suite runs".
 
 ### 4. Agent-driven testing during development, and the pre-review pass
 
@@ -167,103 +166,72 @@ exploratory only until it stabilizes.
 
 ## When each suite runs
 
-The hosted runners are shared by every repository of the organization, and
-the suite with the real operator takes about half an hour. So a push and a
-pull request start the short tests only (SPEC-0002, notes).
+The hosted runners are shared by the repositories of the organization, and a
+run of the suite with the real operator holds one for about half an hour. So
+the short tests run on GitHub, and that suite runs on a workstation
+(SPEC-0002, notes).
 
-| Tests                                                                                | Workflow                 | On a pull request and on a push to main | At night on main | By hand |
-| ------------------------------------------------------------------------------------ | ------------------------ | --------------------------------------- | ---------------- | ------- |
-| Unit tests (layer 1)                                                                 | `unit-tests.yaml`        | yes                                     | no               | yes     |
-| `extensions.tests.ts` and `cnpg-bare.tests.ts`, on the bare cluster (layer 2)        | `integration-tests.yaml` | yes                                     | no               | yes     |
-| Every session except the pre-review, on the cluster with the real operator (layer 3) | `e2e-tests.yaml`         | no                                      | yes, 06:17 UTC   | yes     |
-| The pre-review pass (layer 4)                                                        | none                     | no                                      | no               | locally |
+| Tests                                                                                | Where                            | When                                                |
+| ------------------------------------------------------------------------------------ | -------------------------------- | --------------------------------------------------- |
+| Unit tests (layer 1)                                                                 | GitHub, `unit-tests.yaml`        | on every pull request and push to main, and by hand |
+| `extensions.tests.ts` and `cnpg-bare.tests.ts`, on the bare cluster (layer 2)        | GitHub, `integration-tests.yaml` | on every pull request and push to main, and by hand |
+| Every session except the pre-review, on the cluster with the real operator (layer 3) | a workstation                    | when it is due, as below                            |
+| The pre-review pass (layer 4)                                                        | a workstation                    | before every milestone review session               |
 
-The schedule of `e2e-tests.yaml` has two entries at 06:17 UTC, one for Monday
-and one for the other days. GitHub starts a scheduled run later than its
-entry, by hours on some days, so the hour of an entry is when a run is due and
-not when it starts. For that reason the first job of a run of the schedule
-reads no clock and decides by the commit:
+`src/common/workflows.test.ts` reads the workflows and holds this: none brings
+a cluster with the operator up or runs a session that needs it, and no job
+that runs a test has a limit over 30 minutes or runs on a schedule.
 
-- a run that the entry of Monday started always runs the suite, for what
-  changes outside the repository;
-- a run that the other entry started asks the Actions API of GitHub for the
-  run of the schedule of this workflow just before it on the same commit, the
-  one with the highest id below its own. When that run has ended in success,
-  the suite is skipped and the run is short and green. In every other case the
-  suite runs: with no earlier run, or when the one before it failed, was
-  cancelled, timed out, ended in any other way, or is still going or waiting;
-- when the request to the API fails, the suite runs, whatever came before. A
-  request that does not return is stopped with the first job at its limit, 5
-  minutes: the suite does not run in that run, which does not end in success,
-  so the next run of the schedule tries again.
-
-So a commit of main is tried by the first run of the schedule that sees it,
-whenever that run starts. After a run of the schedule that did not succeed,
-the next one runs the suite again, and so on until one succeeds or main moves.
-This holds after a run of the entry of Monday too: when it fails on a commit
-that had passed, the run of the next day tries again. After a success the runs
-of the other entry skip the suite until main moves, and the entry of Monday
-still runs it. A run that skipped the suite ends in success: it skipped
-because the run just before it had ended in success. So, as long as nobody
-starts an old run again, a row of successes starts with a run that ran the
-suite.
-
-A run that is still going, or waiting for a runner, has not succeeded: when
-the next run of the schedule on the same commit starts in the meantime, it
-runs the suite. The list of runs that GitHub gives can lack a run created in
-the last few seconds, so two runs created within seconds of each other may not
-see each other. Only runs of the schedule are read, so a run started by hand,
-which always runs the suite, is not counted either way: a commit that passed
-only by hand is still tried by the next run of the schedule, and after a
-failed run of the schedule a run by hand that passes does not stop the next
-run of the schedule from trying again.
-
-The first job reads only the runs before its own, the ones with a lower id, so
-a run of the schedule that is started again does not read the runs that came
-after it. It reads them as they are when it asks: a run that was started again
-counts as still going while its new try is going, and then with the result of
-that try. Start again the last run of the schedule, not an older one: a run
-reads only the run just before it. A run that skipped the suite decides again
-when it is started again, and skips again as long as the run before it still
-shows success: to run the suite, start the workflow by hand.
-
-`src/common/workflows.test.ts` holds this rule: it takes the script of the
-first job from the workflow file and runs it with a `gh` of its own.
-
-### When to run the E2E suite by hand
+### The E2E suite on a workstation
 
 The checks of a pull request say nothing about the views, the writes and the
-live data against a real operator. The E2E suite runs by hand, on the runners
-or locally:
+live data against a real operator. A run of the E2E suite is due:
 
 - before the merge of a change to what only this suite proves: a view, a
   write action, a creation form, the live data, the terminal, the logs, the
-  port forward, the fixtures, the scripts of the cluster, the sessions
-  themselves or `e2e-tests.yaml`;
+  port forward, the fixtures, the scripts of the cluster or the sessions
+  themselves;
 - before the merge of an update of the operator, or of another component of
   the test environment (the pins of `e2e/scripts/lib.sh`, the Freelens
-  release of the workflow), on the branch of the update;
+  release of `integration-tests.yaml`), on the branch of the update;
 - before a release, on main.
 
-On the runners, from any checkout:
+The pull request says that the suite ran, on which commit and how it ended:
+how many cases passed, failed and were skipped.
 
-```sh
-gh workflow run e2e-tests.yaml --ref <branch>
-gh run list --workflow e2e-tests.yaml --branch <branch>
-```
-
-The run tests the head of the branch, not its merge with main, and the branch
-must hold `e2e-tests.yaml`: bring it up to date with main first.
-
-Locally, with the prerequisites of layer 3:
+With the prerequisites of layer 3, and the checkout of Freelens at the release
+that the matrix of `integration-tests.yaml` names:
 
 ```sh
 pnpm build
 pnpm e2e:cluster:up
-pnpm e2e:freelens        # in another terminal
-pnpm test:integration
+# In another terminal, where it stays up:
+TURBO_LOG_ORDER=stream pnpm e2e:freelens 2>&1 | tee /tmp/freelens-dev.log
+# Once Freelens is up:
+CI=1 FREELENS_MAIN_LOG=/tmp/freelens-dev.log pnpm test:integration
 pnpm e2e:cluster:down
 ```
+
+The whole run, from the bring-up of the cluster to the last session, takes
+about 30 minutes. When the bring-up gives up on a slow pull of an image, run it
+again. On Linux with no display, `pnpm e2e:freelens` runs under `xvfb-run -a`.
+
+The run is as strict as it must be only with these variables:
+
+- `CI`: a session that does not find Freelens dev or the cluster fails,
+  instead of skipping with a warning. Only the cases of `cnpg-bare.tests.ts`
+  still skip: they need the bare cluster, where a pull request runs them.
+- `FREELENS_MAIN_LOG`: an error in the log of the main process fails the
+  session. It names the file that the output of `pnpm e2e:freelens` goes to;
+  when there is no such file, the errors of the main process go unseen and
+  nothing says so.
+- `TURBO_LOG_ORDER=stream`: each line is in that file as soon as it is
+  written. Left to choose, turbo can hold the output of a task back until the
+  task ends, and Freelens dev does not end.
+
+While the suite runs, create and delete no other kind cluster on that machine:
+Chromium sees the network change and its requests fail with
+`net::ERR_NETWORK_CHANGED`, which the sessions count as errors.
 
 The short tests of a pull request run locally in the same way, on the bare
 cluster. The path of the kubeconfig is absolute, because Freelens dev reads it
@@ -296,15 +264,15 @@ first ones (the primary the live view draws, the LSN of the primary between
 two answers of the instance manager, the last successful backup of the drawer
 against the `Backup` objects) came with SPEC-0006 and SPEC-0008; the
 comparison with the output of `kubectl cnpg status` follows when the plugin
-is part of the runner.
+is one of the prerequisites.
 
 ## Non-regression policy
 
 - Each spec lists its regression tests by name (test file + case).
 - CI runs the unit tests and the short integration tests on every PR; a red
   one blocks merge. A PR that changes what only the E2E suite proves also
-  needs a green run of that suite before the merge ("When to run the E2E
-  suite by hand").
+  needs a green run of that suite before the merge, and names it ("The E2E
+  suite on a workstation").
 - When a bug is found (by CI, manual testing, or in the field), the fix PR
   must add a test that fails without the fix. No silent fixes.
 - A test weakened to tolerate an unexplained difference (a platform, a

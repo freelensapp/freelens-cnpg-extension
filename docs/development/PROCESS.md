@@ -24,12 +24,12 @@ agent). Agents discover it via [AGENTS.md](../../AGENTS.md) and
    same PR as the code. A PR that leaves docs stale is incomplete.
 6. **Verification.** After merge, the spec status moves to Verified only
    when the non-regression tests run green in CI on main, plus a manual
-   check when the spec requires one. The E2E cases run on main at night, or
-   when the suite is started by hand (see [TESTING.md](TESTING.md), "When
-   each suite runs").
+   check when the spec requires one. CI does not run the E2E cases: what
+   counts for them is the green run on a workstation that the PR names (see
+   [TESTING.md](TESTING.md), "When each suite runs").
 7. **Post-merge closure (do not skip).** Merging a feature PR is not the
    end of the loop: whoever merges immediately checks the CI runs on main,
-   then the first run of the E2E suite on main that has the change, and
+   and that the PR names a green run of the E2E suite when one was due, and
    lands a small follow-up (PR or docs commit) that moves the
    ROADMAP rows from "In PR" to "Done" and the spec Status to Verified.
    A milestone is closed only when the docs on main say so. An
@@ -105,10 +105,10 @@ extension):
 3. File an issue for any breaking change or any newly deprecated field the
    extension still shows as current.
 
-The E2E suite does not run on pull requests. It is run by hand before every
+No workflow runs the E2E suite. It is run on a workstation before every
 release, and on the branch of an update of the operator, or of another
 component of the test environment, before its merge (see
-[TESTING.md](TESTING.md), "When to run the E2E suite by hand").
+[TESTING.md](TESTING.md), "The E2E suite on a workstation").
 
 ## Working agreements
 
@@ -117,8 +117,8 @@ component of the test environment, before its merge (see
 - Plain commit messages, no conventional-commit prefixes, no emoji, no em
   dash.
 - PRs against `main`, squash merge, CI green required, and a green run of
-  the E2E suite when the PR changes what only that suite proves (see
-  [TESTING.md](TESTING.md), "When to run the E2E suite by hand").
+  the E2E suite, named in the PR, when the PR changes what only that suite
+  proves (see [TESTING.md](TESTING.md), "The E2E suite on a workstation").
 - External contributions follow the same spec-first loop; maintainers help
   contributors write the spec when needed.
 

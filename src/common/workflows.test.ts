@@ -3,382 +3,146 @@
  * Licensed under MIT License. See LICENSE in root directory for more information.
  */
 
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// What the hosted runners may run, read from the workflow files ("When each suite runs" in
+// docs/development/TESTING.md). The repositories of the organization share those runners, and the suite with the real
+// CloudNativePG operator takes about half an hour, so it runs on a workstation and no workflow starts it. This file is
+// here because the unit tests are the `*.test.ts` files under src/ (vitest.config.ts).
+
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 
 interface Step {
-  id?: string;
-  name?: string;
-  if?: string;
-  "continue-on-error"?: boolean;
-  shell?: string;
   run?: string;
-  env?: Record<string, string>;
 }
 
 interface Job {
-  needs?: string | string[];
-  if?: string;
-  "continue-on-error"?: boolean;
-  defaults?: unknown;
-  outputs?: Record<string, string>;
-  permissions?: Record<string, string>;
+  "timeout-minutes"?: number | string;
   steps?: Step[];
 }
 
 interface Workflow {
-  on: { schedule?: Array<{ cron: string }> };
-  defaults?: unknown;
+  on: { schedule?: unknown };
   jobs: Record<string, Job>;
 }
 
-// The workflows of the repository, held as they are in .github/workflows. The file is here because the unit tests
-// are the `*.test.ts` files under src/ (vitest.config.ts).
 const WORKFLOWS = path.resolve(import.meta.dirname, "../../.github/workflows");
-const E2E = "e2e-tests.yaml";
+
+/** The most minutes that a job that runs a test may have: the limit of the integration tests. */
+const MOST_MINUTES = 30;
+
+/**
+ * The commands that test, or that reach a cluster, and that a workflow may run: none of them needs the operator. Any
+ * other is refused, `e2e:cluster:up`, `demo:up` and `pre-review` among them.
+ */
+const ALLOWED = [
+  "test:unit",
+  "test:integration",
+  "e2e:bare:up",
+  "e2e:bare:down",
+  "e2e/scripts/lib.sh",
+  "e2e/scripts/freelens-dev.sh",
+];
+
+/** The sessions that need no operator. `test:integration` must name its files, since without them it runs them all. */
+const SHORT_SESSIONS = ["integration/__tests__/extensions.tests.ts", "integration/__tests__/cnpg-bare.tests.ts"];
+
+/** A script of package.json that tests or reaches a cluster, and the same run without package.json. */
+const PACKAGE_SCRIPT = /^(?:test|e2e|demo|pre-review)(?::|$)/;
+const PROGRAM = /(?:^|\/)(?:vitest|e2e\/scripts\/\S+)$/;
 
 function workflow(file: string): Workflow {
   return load(readFileSync(path.join(WORKFLOWS, file), "utf8")) as Workflow;
 }
 
-/** Every step that decides whether a run of the schedule runs its suite (`id: decide`), with its job and its file. */
-const DECIDERS = readdirSync(WORKFLOWS)
-  .filter((file) => /\.ya?ml$/.test(file))
-  .sort()
-  .flatMap((file) =>
-    Object.values(workflow(file).jobs).flatMap((job) =>
-      (job.steps ?? []).filter((step) => step.id === "decide").map((step) => ({ file, job, step })),
-    ),
-  );
+/** The commands of a step that test or reach a cluster, each with the arguments that are not options. */
+function commandsOf({ run = "" }: Step) {
+  return run
+    .replaceAll(/\\\n|["']/g, " ")
+    .split(/\n|;|&&|\|/)
+    .flatMap((line) => {
+      const words = line.trim().split(/\s+/);
+      // After `pnpm` only, because `test` is a command of the shell too.
+      const at = words.findIndex(
+        (word, index) => PROGRAM.test(word) || (PACKAGE_SCRIPT.test(word) && words.slice(0, index).includes("pnpm")),
+      );
 
-/** The one of the E2E suite, and its script as it is in the workflow file. */
-const DECIDER = DECIDERS.find(({ file }) => file === E2E);
-const SCRIPT = DECIDER?.step.run ?? "";
-
-/** The entries of the schedule: the one for every day but Monday, then the one for Monday. */
-const [OTHER_DAYS, MONDAY] = (workflow(E2E).on.schedule ?? []).map((entry) => entry.cron);
-
-/** The step of the last job, which makes the run green or red, and its script as it is in the workflow file. */
-const LAST = workflow(E2E).jobs["e2e-tests"]?.steps?.[0];
-const VERDICT = LAST?.run ?? "";
-
-describe("the schedule of the E2E suite (SPEC-0002)", () => {
-  it("has two entries at 06:17 UTC, one for Monday and one for the other days", () => {
-    expect(workflow(E2E).on.schedule).toHaveLength(2);
-    // The hour is held because the documents name it: "When each suite runs" of docs/development/TESTING.md and the
-    // notes of SPEC-0002. The step that decides reads no clock.
-    expect(OTHER_DAYS).toBe("17 6 * * 0,2-6");
-    expect(MONDAY).toBe(OTHER_DAYS.replace("0,2-6", "1"));
-  });
-
-  it("lets the job that decides read the runs, and gives its step the token and the entry that started the run", () => {
-    expect(DECIDER?.job.permissions).toEqual({ actions: "read" });
-    expect(DECIDER?.step.env).toEqual({ GH_TOKEN: "${{ github.token }}", SCHEDULE: "${{ github.event.schedule }}" });
-  });
-
-  it("runs the suite on the answer of the step, and gives the last job that answer and the result of the suite", () => {
-    const jobs = workflow(E2E).jobs;
-    expect(jobs.night).toEqual(DECIDER?.job);
-    expect(jobs.night?.outputs).toEqual({ run: "${{ steps.decide.outputs.run }}" });
-    // Both jobs read `needs.night`, which is empty in a job that does not name `night` in its `needs`.
-    expect(jobs["test-e2e"]?.needs).toBe("night");
-    expect(jobs["test-e2e"]?.if).toBe("${{ needs.night.outputs.run == 'true' }}");
-    expect(jobs["e2e-tests"]?.needs).toEqual(["night", "test-e2e"]);
-    expect(LAST?.env).toEqual({
-      NIGHT: "${{ needs.night.result }}",
-      RUN: "${{ needs.night.outputs.run }}",
-      RESULT: "${{ needs.test-e2e.result }}",
+      if (at === -1 || words[0].startsWith("#")) return [];
+      return [{ name: words[at], args: words.slice(at + 1).filter((word) => !word.startsWith("-")) }];
     });
-    // The last job runs whatever the two before it did, and its step has no condition, like the step that runs the
-    // suite. None of the three jobs has `continue-on-error`, nor the step that decides, the step that runs the suite
-    // or the step of the last job: a failure of one of them cannot count as a pass. Other steps of the suite job have
-    // it, the first tries of the steps that are tried again.
-    expect(jobs["e2e-tests"]?.if).toBe("always()");
-    expect(LAST?.if).toBeUndefined();
-    const suite = (jobs["test-e2e"]?.steps ?? []).filter((step) => step.name === "Run integration tests");
-    expect(suite).toHaveLength(1);
-    expect(suite[0]?.if).toBeUndefined();
-    for (const part of [jobs.night, jobs["test-e2e"], jobs["e2e-tests"], DECIDER?.step, suite[0], LAST]) {
-      expect(part?.["continue-on-error"]).toBeUndefined();
-    }
-  });
-
-  it("keeps one script, the same in every workflow that decides, which the runner runs as it is written", () => {
-    expect(DECIDERS.map(({ file }) => file)).toEqual([E2E]);
-    for (const { file, job, step } of DECIDERS) {
-      expect(step.run).toBe(SCRIPT);
-      // Without a `shell`, on the step or as a default of its job or of its workflow, the runner runs the script
-      // with `bash -e`, as the cases below do, and with no expression in it the runner fills nothing in first.
-      expect(step.shell).toBeUndefined();
-      expect(job.defaults).toBeUndefined();
-      expect(workflow(file).defaults).toBeUndefined();
-      expect(step.run).not.toContain("${{");
-    }
-  });
-
-  it("reads no clock and no git: the script names no `date`, no `git` and no clock of the shell", () => {
-    // The text is held because the cases that run the script cannot hold this alone, as `decide()` says below. The
-    // clocks of the shell are its variables of seconds and the `%(...)T` of its `printf`.
-    for (const { step } of DECIDERS) {
-      expect(step.run).not.toMatch(/\b(date|git|SECONDS|EPOCHSECONDS|EPOCHREALTIME)\b|%\(/);
-    }
-  });
-
-  it("decides on every run: neither the step nor its job has a condition", () => {
-    for (const { job, step } of DECIDERS) {
-      expect(step.if).toBeUndefined();
-      expect(job.if).toBeUndefined();
-    }
-  });
-});
-
-/** What GitHub gives a run of the schedule that the entry of the other days started. */
-const SCHEDULED = {
-  GITHUB_EVENT_NAME: "schedule",
-  GITHUB_REPOSITORY: "freelensapp/freelens-cnpg-extension",
-  GITHUB_WORKFLOW_REF: `freelensapp/freelens-cnpg-extension/.github/workflows/${E2E}@refs/heads/main`,
-  GITHUB_SHA: "0123456789abcdef0123456789abcdef01234567",
-  GITHUB_RUN_ID: "5002",
-  SCHEDULE: OTHER_DAYS,
-};
-
-/**
- * The one request the step makes: the runs of the schedule of this workflow on the commit, whatever their status,
- * and from them the run just before this one, the one with the highest id below its id. The filter gives how that
- * run ended, or its status when it has not ended, or `none` when there is no such run.
- */
-const REQUEST = [
-  "api",
-  `repos/freelensapp/freelens-cnpg-extension/actions/workflows/${E2E}/runs?event=schedule&head_sha=${SCHEDULED.GITHUB_SHA}&per_page=100`,
-  "--jq",
-  '[.workflow_runs[] | select(.id < 5002)] | max_by(.id) | .conclusion // .status // "none"',
-];
-
-/**
- * The `gh` of the test, a function of the shell: it writes its arguments down, then prints what a case gives it,
- * which is the word the filter gives for the run just before this one, and ends as the case says.
- */
-const GH = `gh() {
-  printf '%s\\n' "$@" >> "$GH_CALLS"
-  printf '%s' "$GH_PRINTS"
-  return "$GH_STATUS"
-}
-`;
-
-/**
- * Runs the script as the runner does, with `bash -e`, after the `gh` of the test. PATH leads to no program, so
- * nothing but that function can answer. A command that is not found ends the script in an error when it stands
- * alone, and not when it is the test of an `if` or comes before `||`: so these cases do not hold "no clock and no
- * git" alone, and a case above reads the text of the script for it.
- */
-function decide(variables: Record<string, string>, gh: { prints?: string; status?: number } = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "decide-"));
-  const file = (name: string) => path.join(dir, name);
-  const read = (name: string) => (existsSync(file(name)) ? readFileSync(file(name), "utf8") : "");
-  try {
-    writeFileSync(file("decide.sh"), GH + SCRIPT);
-    const { status, stdout } = spawnSync("/bin/bash", ["-e", file("decide.sh")], {
-      encoding: "utf8",
-      env: {
-        ...variables,
-        PATH: dir,
-        GITHUB_OUTPUT: file("output"),
-        GH_CALLS: file("calls"),
-        GH_PRINTS: gh.prints ?? "",
-        GH_STATUS: String(gh.status ?? 0),
-      },
-    });
-    return { status, said: stdout, output: read("output"), asked: read("calls").split("\n").slice(0, -1) };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 }
 
-// The script is bash, as on the runner, and Windows has none at this path.
-describe.skipIf(process.platform === "win32")("the step that decides a run of the schedule (SPEC-0002)", () => {
-  const sha = SCHEDULED.GITHUB_SHA;
+/** The jobs of a workflow that run such a command, by their ids. */
+function testJobsOf({ jobs }: Workflow) {
+  return Object.entries(jobs)
+    .map(([id, job]) => ({ id, minutes: job["timeout-minutes"], commands: (job.steps ?? []).flatMap(commandsOf) }))
+    .filter(({ commands }) => commands.length > 0);
+}
 
-  it("runs the suite when the commit has no earlier run of the schedule", () => {
-    expect(decide(SCHEDULED, { prints: "none" })).toEqual({
-      status: 0,
-      said: `The last earlier run of the schedule on ${sha}: none: run=true\n`,
-      output: "run=true\n",
-      asked: REQUEST,
-    });
-  });
+/** What a workflow does that the hosted runners may not do. */
+function problemsOf(workflow: Workflow): string[] {
+  return testJobsOf(workflow).flatMap(({ id, minutes, commands }) => [
+    ...(workflow.on.schedule ? [`${id} runs on a schedule`] : []),
+    ...(typeof minutes !== "number" || minutes > MOST_MINUTES ? [`${id} has the limit ${minutes}`] : []),
+    ...commands.flatMap(({ name, args }) => {
+      if (!ALLOWED.includes(name)) return [`${id} runs ${name}`];
+      if (name !== "test:integration") return [];
+      if (args.length === 0) return [`${id} runs every session`];
+      return args.filter((file) => !SHORT_SESSIONS.includes(file)).map((file) => `${id} runs ${file}`);
+    }),
+  ]);
+}
 
-  it("skips the suite when the run of the schedule just before this one on the commit ended in success", () => {
-    expect(decide(SCHEDULED, { prints: "success" })).toEqual({
-      status: 0,
-      said: `The last earlier run of the schedule on ${sha}: success: run=false\n`,
-      output: "run=false\n",
-      asked: REQUEST,
-    });
-  });
+describe("the workflows (SPEC-0002)", () => {
+  const files = readdirSync(WORKFLOWS)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .sort();
 
-  it("runs the suite when the run just before failed, was cancelled, timed out or ended in any other way", () => {
-    // The last five are other conclusions that GitHub gives a run.
-    for (const prints of [
-      "failure",
-      "cancelled",
-      "timed_out",
-      "startup_failure",
-      "action_required",
-      "neutral",
-      "skipped",
-      "stale",
-    ]) {
-      expect(decide(SCHEDULED, { prints })).toEqual({
-        status: 0,
-        said: `The last earlier run of the schedule on ${sha}: ${prints}: run=true\n`,
-        output: "run=true\n",
-        asked: REQUEST,
-      });
-    }
-  });
-
-  it("runs the suite when the run just before is still going or waiting, which is not a success", () => {
-    // The statuses that GitHub gives a run that has not ended. Such a run has no conclusion, so the filter gives its
-    // status.
-    for (const prints of ["in_progress", "queued", "waiting", "requested", "pending"]) {
-      expect(decide(SCHEDULED, { prints })).toEqual({
-        status: 0,
-        said: `The last earlier run of the schedule on ${sha}: ${prints}: run=true\n`,
-        output: "run=true\n",
-        asked: REQUEST,
-      });
-    }
-  });
-
-  it("runs the suite when the answer is empty or is not how a run ends", () => {
-    // `completed` is the status of a run that has ended, which the filter would give for one with no conclusion.
-    for (const prints of ["", "null", "Success", "successful", "completed", "Not Found"]) {
-      expect(decide(SCHEDULED, { prints })).toEqual({
-        status: 0,
-        said: `The last earlier run of the schedule on ${sha}: ${prints}: run=true\n`,
-        output: "run=true\n",
-        asked: REQUEST,
-      });
-    }
-  });
-
-  it("names in its request the file of the workflow, the commit and the id of the run that GitHub gives it", () => {
-    const other = {
-      ...SCHEDULED,
-      GITHUB_REPOSITORY: "example/extension",
-      GITHUB_WORKFLOW_REF: "example/extension/.github/workflows/suite.yaml@refs/heads/main",
-      GITHUB_SHA: "fedcba9876543210fedcba9876543210fedcba98",
-      GITHUB_RUN_ID: "77",
-    };
-    expect(decide(other, { prints: "none" }).asked).toEqual([
-      "api",
-      "repos/example/extension/actions/workflows/suite.yaml/runs?event=schedule&head_sha=fedcba9876543210fedcba9876543210fedcba98&per_page=100",
-      "--jq",
-      '[.workflow_runs[] | select(.id < 77)] | max_by(.id) | .conclusion // .status // "none"',
+  // Without this case a workflow whose commands `commandsOf` does not see would pass the next one.
+  it("run tests in two files, the unit tests and the short integration tests", () => {
+    expect(files.filter((file) => testJobsOf(workflow(file)).length > 0)).toEqual([
+      "integration-tests.yaml",
+      "unit-tests.yaml",
     ]);
   });
 
-  it("asks for the runs whatever their status, so that a run that is still going is in the answer", () => {
-    const [, url] = decide(SCHEDULED, { prints: "none" }).asked;
-    expect(url).toContain("/runs?event=schedule&");
-    expect(url).not.toContain("status");
+  it.each(files)("run no test with the operator, past 30 minutes or on a schedule: %s", (file) => {
+    expect(problemsOf(workflow(file))).toEqual([]);
   });
 
-  it("runs the suite on the entry of Monday whatever GitHub would answer, and asks nothing", () => {
-    for (const gh of [{ prints: "success" }, { prints: "failure" }, { prints: "success", status: 1 }]) {
-      expect(decide({ ...SCHEDULED, SCHEDULE: MONDAY }, gh)).toEqual({
-        status: 0,
-        said: "The entry of Monday started the run: run=true\n",
-        output: "run=true\n",
-        asked: [],
-      });
-    }
-  });
+  // Each case changes the workflow of the integration tests, and the rules see that change alone.
+  const withStep = (run: string) => (workflow: Workflow) => workflow.jobs["test-integration"].steps?.push({ run });
+  const withLimit = (minutes?: number | string) => (workflow: Workflow) => {
+    workflow.jobs["test-integration"]["timeout-minutes"] = minutes;
+  };
 
-  it("runs the suite when started by hand, and asks nothing", () => {
-    const byHand = { ...SCHEDULED, GITHUB_EVENT_NAME: "workflow_dispatch", SCHEDULE: "" };
-    expect(decide(byHand, { prints: "success" })).toEqual({
-      status: 0,
-      said: "",
-      output: "run=true\n",
-      asked: [],
-    });
-  });
+  it.each<[string, (workflow: Workflow) => void, string]>([
+    ["the cluster with the operator", withStep("pnpm --color=always e2e:cluster:up"), "runs e2e:cluster:up"],
+    ["the demo cluster", withStep("timeout 900 corepack pnpm run demo:up"), "runs demo:up"],
+    ["the script of a cluster", withStep("bash e2e/scripts/cluster-up.sh"), "runs e2e/scripts/cluster-up.sh"],
+    ["the pre-review pass", withStep("pnpm build && pnpm pre-review"), "runs pre-review"],
+    ["every session", withStep("timeout 2400 pnpm test:integration --reporter=verbose"), "runs every session"],
+    [
+      "a session that needs the operator",
+      withStep("pnpm test:integration \\\n  integration/__tests__/cnpg-views.tests.ts"),
+      "runs integration/__tests__/cnpg-views.tests.ts",
+    ],
+    ["Vitest on its own", withStep("pnpm exec vitest run --config vitest.integration.config.ts"), "runs vitest"],
+    ["a limit of 31 minutes", withLimit(31), "has the limit 31"],
+    ["a limit that an expression gives", withLimit("${{ inputs.minutes }}"), "has the limit ${{ inputs.minutes }}"],
+    ["no limit", withLimit(), "has the limit undefined"],
+    [
+      "a schedule",
+      (workflow) => {
+        workflow.on.schedule = [{ cron: "17 6 * * *" }];
+      },
+      "runs on a schedule",
+    ],
+  ])("are refused with %s", (_case, change, problem) => {
+    const changed = workflow("integration-tests.yaml");
 
-  it("decides by the run just before when a run of the schedule has no entry, and does not take it for Monday", () => {
-    const unset = Object.fromEntries(Object.entries(SCHEDULED).filter(([name]) => name !== "SCHEDULE"));
-    for (const variables of [{ ...SCHEDULED, SCHEDULE: "" }, unset]) {
-      expect(decide(variables, { prints: "success" })).toEqual({
-        status: 0,
-        said: `The last earlier run of the schedule on ${sha}: success: run=false\n`,
-        output: "run=false\n",
-        asked: REQUEST,
-      });
-      expect(decide(variables, { prints: "failure" })).toEqual({
-        status: 0,
-        said: `The last earlier run of the schedule on ${sha}: failure: run=true\n`,
-        output: "run=true\n",
-        asked: REQUEST,
-      });
-    }
-  });
-
-  it("runs the suite when GitHub cannot be read, whatever the failed request printed", () => {
-    for (const prints of ["", '{"message":"Not Found","status":"404"}', "success"]) {
-      expect(decide(SCHEDULED, { prints, status: 1 })).toEqual({
-        status: 0,
-        said: "The earlier runs of the schedule could not be read: run=true\n",
-        output: "run=true\n",
-        asked: REQUEST,
-      });
-    }
-  });
-});
-
-/**
- * Runs the script of the last job with `bash -e`, as on the runner, on what the two jobs before it gave: the result
- * of the job that decides, its answer, and the result of the suite.
- */
-function verdict(night: string, run: string, result: string) {
-  const { status, stdout } = spawnSync("/bin/bash", ["-e", "-c", VERDICT], {
-    encoding: "utf8",
-    env: { NIGHT: night, RUN: run, RESULT: result },
-  });
-  return { status, said: stdout };
-}
-
-// The script is bash, as on the runner, and Windows has none at this path.
-describe.skipIf(process.platform === "win32")("the last job, which makes the run green or red (SPEC-0002)", () => {
-  it("passes when the suite passed, and when the step skipped it", () => {
-    expect(verdict("success", "true", "success")).toEqual({ status: 0, said: "The suite passed\n" });
-    expect(verdict("success", "false", "skipped")).toEqual({
-      status: 0,
-      said: "The run of the schedule just before this one on this commit ended in success, the suite was skipped\n",
-    });
-  });
-
-  it("fails on everything else", () => {
-    for (const [night, run, result] of [
-      // The suite ran and did not pass.
-      ["success", "true", "failure"],
-      ["success", "true", "cancelled"],
-      // The suite did not run, and the step had not said to skip it.
-      ["success", "true", "skipped"],
-      ["success", "", "skipped"],
-      // The suite ran, and the step had said to skip it.
-      ["success", "false", "success"],
-      // The job that decides did not end well, so it gave no answer.
-      ["failure", "", "skipped"],
-      ["cancelled", "", "skipped"],
-    ]) {
-      expect(verdict(night, run, result)).toEqual({
-        status: 1,
-        said: `::error::reason to run: ${night}, run=${run}, suite: ${result}\n`,
-      });
-    }
+    change(changed);
+    expect(problemsOf(changed)).toEqual([`test-integration ${problem}`]);
   });
 });
